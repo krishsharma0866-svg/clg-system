@@ -345,6 +345,6 @@ function generateEnrollmentNo($year) {
     $sql = "SELECT COUNT(*) as cnt FROM STUDENTS WHERE ENROLLMENT_NO LIKE :pattern";
     $stmt = executeQuery($sql, [':pattern' => "{$year}-CSE-%"]);
     $row = fetchOne($stmt);
-    $next_num = ((int)$row['CNT']) + 1;
+    $next_num = ((int)($row['cnt'] ?? $row['CNT'] ?? 0)) + 1;
     return sprintf('%s-CSE-%04d', $year, $next_num);
 }
