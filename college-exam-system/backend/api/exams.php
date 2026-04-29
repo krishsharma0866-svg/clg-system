@@ -593,10 +593,10 @@ function checkExamConflicts($subject_id, $exam_date, $start_time, $end_time, $br
 
         $result = fetchOne($stmt);
 
-        if ($result['CONFLICT_COUNT'] > 0) {
+        if (($result['conflict_count'] ?? $result['CONFLICT_COUNT'] ?? 0) > 0) {
             return [
                 'valid' => false,
-                'message' => 'Schedule conflict with: ' . $result['CONFLICTING_EXAMS']
+                'message' => 'Schedule conflict with: ' . ($result['conflicting_exams'] ?? $result['CONFLICTING_EXAMS'] ?? 'Unknown')
             ];
         }
 
@@ -613,10 +613,11 @@ function checkExamConflicts($subject_id, $exam_date, $start_time, $end_time, $br
             ]);
             $student = fetchOne($student_stmt);
 
-            if ($room && $student && $room['CAPACITY'] < $student['STUDENT_COUNT']) {
+            $student_count = $student['student_count'] ?? $student['STUDENT_COUNT'] ?? 0;
+            if ($room && $student && $room['capacity'] < $student_count) {
                 return [
                     'valid' => true,
-                    'warning' => "Room capacity ({$room['CAPACITY']}) is less than enrolled students ({$student['STUDENT_COUNT']})"
+                    'warning' => "Room capacity ({$room['capacity']}) is less than enrolled students ($student_count)"
                 ];
             }
         }

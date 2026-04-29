@@ -147,7 +147,7 @@ function sanitizeInput($input) {
 function validateRequired($data, $fields) {
     $errors = [];
     foreach ($fields as $field) {
-        if (!isset($data[$field]) || trim($data[$field]) === '') {
+        if (!isset($data[$field]) || (is_array($data[$field]) ? empty($data[$field]) : trim($data[$field]) === '')) {
             $errors[] = "$field is required";
         }
     }

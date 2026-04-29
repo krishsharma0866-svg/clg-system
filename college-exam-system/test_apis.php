@@ -52,7 +52,8 @@ function printResult($test_name, $result, $expected_code = 200) {
 echo "1. Testing Login...\n";
 $login_result = makeRequest('POST', "$base_url/auth.php?action=login", [
     'email' => 'rajesh.admin@college.edu',
-    'password' => 'password123'
+    'password' => 'password123',
+    'role' => 'ADMIN'
 ]);
 printResult('Admin Login', $login_result, 200);
 
@@ -78,8 +79,8 @@ if ($students_result['http_code'] === 200) {
 // Test 3: Create New Student
 echo "\n3. Creating New Student...\n";
 $new_student_result = makeRequest('POST', "$base_url/students.php", [
-    'full_name' => 'Test Student',
-    'email' => 'test.student@college.edu',
+    'full_name' => 'Test Student ' . time(),
+    'email' => 'test.student.' . time() . '@college.edu',
     'phone' => '9999999999',
     'branch' => 'CSE',
     'semester' => 5,
@@ -103,8 +104,8 @@ if ($faculty_result['http_code'] === 200) {
 // Test 5: Create New Faculty
 echo "\n5. Creating New Faculty...\n";
 $new_faculty_result = makeRequest('POST', "$base_url/faculty.php", [
-    'full_name' => 'Dr. Test Faculty',
-    'email' => 'test.faculty@college.edu',
+    'full_name' => 'Dr. Test Faculty ' . time(),
+    'email' => 'test.faculty.' . time() . '@college.edu',
     'phone' => '8888888888',
     'department' => 'CSE',
     'designation' => 'Assistant Professor',
@@ -128,8 +129,8 @@ if ($subjects_result['http_code'] === 200) {
 // Test 7: Create New Subject
 echo "\n7. Creating New Subject...\n";
 $new_subject_result = makeRequest('POST', "$base_url/subjects.php", [
-    'subject_code' => 'CS601',
-    'subject_name' => 'Machine Learning',
+    'subject_code' => 'TEST' . time(),
+    'subject_name' => 'Machine Learning Test',
     'dept_id' => 1,
     'semester' => 6,
     'credits' => 4,
@@ -176,7 +177,8 @@ echo "\n";
 echo "11. Testing Faculty Login...\n";
 $faculty_login_result = makeRequest('POST', "$base_url/auth.php?action=login", [
     'email' => 'amit.faculty@college.edu',
-    'password' => 'password123'
+    'password' => 'password123',
+    'role' => 'FACULTY'
 ]);
 printResult('Faculty Login', $faculty_login_result, 200);
 
@@ -210,7 +212,8 @@ if ($faculty_token) {
 echo "13. Testing Student Login...\n";
 $student_login_result = makeRequest('POST', "$base_url/auth.php?action=login", [
     'email' => 'arjun.student@college.edu',
-    'password' => 'password123'
+    'password' => 'password123',
+    'role' => 'STUDENT'
 ]);
 printResult('Student Login', $student_login_result, 200);
 
@@ -235,7 +238,9 @@ if ($faculty_token) {
     $create_exam_result = makeRequest('POST', "$base_url/exams.php?action=create", [
         'subject_id' => 1,
         'exam_name' => 'Test Exam - Data Structures',
-        'exam_type' => 'MID_SEMESTER',
+        'exam_type' => 'MCQ',
+        'branch' => 'CSE',
+        'semester' => 5,
         'exam_date' => '2024-03-15',
         'start_time' => '10:00:00',
         'end_time' => '12:00:00',
