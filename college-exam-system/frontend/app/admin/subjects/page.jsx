@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { subjectsAPI, adminAPI, facultyAPI } from "../../../utils/api";
 import { requireRole, ROLES } from "../../../utils/auth";
@@ -317,7 +317,7 @@ export default function SubjectsPage() {
     setErrors((p) => ({ ...p, [k]: "" }));
   };
 
-  const SubjectForm = ({ isEdit, onSubmit }) => (
+  const SubjectForm = useMemo(() => ({ isEdit, onSubmit }) => (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Subject Code *" error={errors.subject_code}>
@@ -426,7 +426,7 @@ export default function SubjectsPage() {
         </button>
       </div>
     </form>
-  );
+  ), [form, errors, saving, departments, facultyList]);
 
   return (
     <div className="min-h-screen bg-gray-50">

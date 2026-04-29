@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { studentsAPI } from "../../../utils/api";
 import { requireRole, ROLES } from "../../../utils/auth";
@@ -336,7 +336,7 @@ export default function StudentsPage() {
   };
 
   // ─── Student form fields (shared add/edit) ────────────────────────────────
-  const StudentForm = ({ isEdit, onSubmit }) => (
+  const StudentForm = useMemo(() => ({ isEdit, onSubmit }) => (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Full Name *" error={errors.full_name}>
@@ -485,7 +485,7 @@ export default function StudentsPage() {
         </button>
       </div>
     </form>
-  );
+  ), [form, errors, saving]);
 
   return (
     <div className="min-h-screen bg-gray-50">
