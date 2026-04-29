@@ -323,6 +323,7 @@ export default function FacultyPage() {
             value={form.full_name}
             onChange={(e) => setField("full_name", e.target.value)}
             placeholder="Dr. Jane Smith"
+            autoFocus
           />
         </Field>
         <Field label="Email *" error={errors.email}>

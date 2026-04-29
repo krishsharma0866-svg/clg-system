@@ -345,6 +345,7 @@ export default function StudentsPage() {
             value={form.full_name}
             onChange={(e) => setField("full_name", e.target.value)}
             placeholder="John Doe"
+            autoFocus
           />
         </Field>
         <Field label="Email *" error={errors.email}>

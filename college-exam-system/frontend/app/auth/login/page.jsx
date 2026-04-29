@@ -344,6 +344,7 @@ export default function LoginPage() {
                       className={`${inputClass("email")} pl-10`}
                       placeholder="your.email@college.edu"
                       autoComplete="email"
+                      autoFocus
                     />
                   </div>
                   {errors.email && (

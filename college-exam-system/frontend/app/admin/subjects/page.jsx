@@ -326,6 +326,7 @@ export default function SubjectsPage() {
             value={form.subject_code}
             onChange={(e) => setField("subject_code", e.target.value)}
             placeholder="e.g. CS301"
+            autoFocus
           />
         </Field>
         <Field label="Subject Name *" error={errors.subject_name}>
