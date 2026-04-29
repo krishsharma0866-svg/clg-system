@@ -1,877 +1,683 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { examsAPI, resultsAPI, studentsAPI } from "../../../utils/api";
-import { getUserFromStorage, requireRole, ROLES } from "../../../utils/auth";
+import { useSearchParams } from "next/navigation";
+import { examsAPI, studentsAPI, resultsAPI } from "../../../utils/api";
+import { getUserFromStorage } from "../../../utils/auth";
 
-// ─── Grade Calculator ─────────────────────────────────────────────────────────
+/* ── grade scale ─────────────────────────────────────────────── */
+const GRADE_SCALE = [
+  {
+    min: 90,
+    letter: "O",
+    label: "Outstanding",
+    color: "bg-purple-100 text-purple-800",
+  },
+  {
+    min: 80,
+    letter: "A+",
+    label: "Excellent",
+    color: "bg-blue-100   text-blue-800",
+  },
+  {
+    min: 70,
+    letter: "A",
+    label: "Very Good",
+    color: "bg-cyan-100   text-cyan-800",
+  },
+  {
+    min: 60,
+    letter: "B+",
+    label: "Good",
+    color: "bg-green-100  text-green-800",
+  },
+  {
+    min: 50,
+    letter: "B",
+    label: "Average",
+    color: "bg-lime-100   text-lime-800",
+  },
+  {
+    min: 40,
+    letter: "C",
+    label: "Pass",
+    color: "bg-yellow-100 text-yellow-800",
+  },
+  { min: 0, letter: "F", label: "Fail", color: "bg-red-100    text-red-800" },
+];
 
-const calcGrade = (percentage) => {
-  if (percentage >= 90)
-    return {
-      letter: "O",
-      label: "Outstanding",
-      color: "text-purple-700 bg-purple-50 border-purple-200",
-    };
-  if (percentage >= 80)
-    return {
-      letter: "A+",
-      label: "Excellent",
-      color: "text-blue-700 bg-blue-50 border-blue-200",
-    };
-  if (percentage >= 70)
-    return {
-      letter: "A",
-      label: "Very Good",
-      color: "text-green-700 bg-green-50 border-green-200",
-    };
-  if (percentage >= 60)
-    return {
-      letter: "B+",
-      label: "Good",
-      color: "text-teal-700 bg-teal-50 border-teal-200",
-    };
-  if (percentage >= 50)
-    return {
-      letter: "B",
-      label: "Average",
-      color: "text-yellow-700 bg-yellow-50 border-yellow-200",
-    };
-  if (percentage >= 40)
-    return {
-      letter: "C",
-      label: "Satisfactory",
-      color: "text-orange-700 bg-orange-50 border-orange-200",
-    };
-  return {
-    letter: "F",
-    label: "Fail",
-    color: "text-red-700 bg-red-50 border-red-200",
-  };
+const getGrade = (marks, total) => {
+  if (marks === "" || marks === null || marks === undefined || total <= 0)
+    return null;
+  const pct = (Number(marks) / Number(total)) * 100;
+  return (
+    GRADE_SCALE.find((g) => pct >= g.min) || GRADE_SCALE[GRADE_SCALE.length - 1]
+  );
 };
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const inputCls =
-  "w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-shadow";
-
-const formatDate = (d) => {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-};
-
-// ─── Modal ────────────────────────────────────────────────────────────────────
-
-function ConfirmModal({ message, onConfirm, onCancel, loading }) {
+function Modal({ title, onClose, children }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6 space-y-5">
-        <div className="flex items-start gap-3">
-          <span className="text-3xl text-amber-500 shrink-0">&#9888;</span>
-          <p className="text-gray-700 text-sm leading-relaxed">{message}</p>
-        </div>
-        <div className="flex justify-end gap-3">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md">
+        <div className="flex items-center justify-between px-6 py-4 border-b">
+          <h2 className="text-lg font-semibold">{title}</h2>
           <button
-            onClick={onCancel}
-            disabled={loading}
-            className="px-4 py-2 text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm font-medium disabled:opacity-50"
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-700 text-2xl leading-none"
           >
-            Cancel
-          </button>
-          <button
-            onClick={onConfirm}
-            disabled={loading}
-            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-semibold disabled:opacity-60 flex items-center gap-2"
-          >
-            {loading && (
-              <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            )}
-            {loading ? "Publishing..." : "Yes, Publish"}
+            &times;
           </button>
         </div>
+        <div className="px-6 py-5">{children}</div>
       </div>
     </div>
   );
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+export default function FacultyResults() {
+  const searchParams = useSearchParams();
 
-export default function FacultyResultsPage() {
-  const router = useRouter();
-
-  // Meta
-  const [user, setUser] = useState(null);
-
-  // Exams + selection
   const [exams, setExams] = useState([]);
-  const [selectedExamId, setSelected] = useState("");
+  const [students, setStudents] = useState([]); // [{student_id, full_name, enrollment_no, marks_obtained, result_id, saved, saving, saveError}]
   const [selectedExam, setSelectedExam] = useState(null);
-
-  // Students + result rows
-  const [students, setStudents] = useState([]);
-  const [rows, setRows] = useState([]); // { student_id, full_name, enrollment_no, marks_obtained, saved, saving, error }
-
-  // UI state
   const [loadingExams, setLoadingExams] = useState(true);
   const [loadingStudents, setLoadingStudents] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [showPublishConfirm, setShowPublishConfirm] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [notification, setNotification] = useState(null);
+  const [showPublishConfirm, setShowPublishConfirm] = useState(false);
 
-  // ── Auth ────────────────────────────────────────────────────────────────────
-
+  /* ── initial load ────────────────────────────────────────── */
   useEffect(() => {
-    if (!requireRole([ROLES.FACULTY, ROLES.EXAMINER], router)) return;
-    const userData = getUserFromStorage();
-    setUser(userData);
     loadExams();
   }, []);
 
-  // ── Load exams ──────────────────────────────────────────────────────────────
+  /* ── pre-select exam from URL param ─────────────────────── */
+  useEffect(() => {
+    const examId = searchParams.get("exam_id");
+    if (examId && exams.length > 0) {
+      const found = exams.find((e) => String(e.exam_id) === String(examId));
+      if (found) selectExam(found);
+    }
+  }, [searchParams, exams]);
 
   const loadExams = async () => {
-    setLoadingExams(true);
-    setError("");
     try {
-      const res = await examsAPI.getAll({ action: "list" });
+      const user = getUserFromStorage();
+      const params = user?.user_id ? { faculty_id: user.user_id } : {};
+      const res = await examsAPI.getAll(params);
       if (res.data?.status === "success") {
-        const allExams = res.data.data || [];
-        // Show all exams (faculty needs to enter results for completed ones)
-        setExams(allExams);
+        const all = res.data.data || [];
+        // show only COMPLETED + SCHEDULED (can pre-enter results)
+        setExams(
+          all.filter((e) =>
+            ["COMPLETED", "SCHEDULED", "ONGOING"].includes(e.status),
+          ),
+        );
       }
     } catch (err) {
-      setError("Failed to load exams. Please refresh.");
-      console.error("Load exams error:", err);
+      console.error(err);
+      notify("Failed to load exams", "error");
     } finally {
       setLoadingExams(false);
     }
   };
 
-  // ── Load students for selected exam ─────────────────────────────────────────
-
-  const loadStudentsForExam = useCallback(
-    async (examId) => {
-      if (!examId) {
-        setRows([]);
-        setStudents([]);
-        setSelectedExam(null);
-        return;
-      }
-      setLoadingStudents(true);
-      setError("");
-      setRows([]);
-      try {
-        const exam = exams.find((e) => String(e.exam_id) === String(examId));
-        setSelectedExam(exam || null);
-
-        // Load students and existing results in parallel
-        const [studentsRes, resultsRes] = await Promise.all([
-          studentsAPI.getAll(),
-          resultsAPI.getAll({ exam_id: examId }),
-        ]);
-
-        const allStudents =
-          studentsRes.data?.status === "success"
-            ? studentsRes.data.data || []
-            : [];
-
-        const existingResults =
-          resultsRes.data?.status === "success"
-            ? resultsRes.data.data || []
-            : [];
-
-        setStudents(allStudents);
-
-        // Map results by student_id for quick lookup
-        const resultMap = {};
-        existingResults.forEach((r) => {
-          resultMap[r.student_id] = r;
-        });
-
-        // Build rows — one per student
-        const built = allStudents.map((s) => {
-          const existing =
-            resultMap[s.student_id] || resultMap[s.user_id] || null;
-          return {
-            student_id: s.student_id || s.user_id,
-            full_name: s.full_name || s.name || "—",
-            enrollment_no: s.enrollment_no || "—",
-            marks_obtained: existing
-              ? String(existing.marks_obtained ?? "")
-              : "",
-            result_id: existing ? existing.result_id : null,
-            saved: !!existing,
-            saving: false,
-            saveError: "",
-          };
-        });
-
-        setRows(built);
-      } catch (err) {
-        setError("Failed to load students. Please try again.");
-        console.error("Load students error:", err);
-      } finally {
-        setLoadingStudents(false);
-      }
-    },
-    [exams],
-  );
-
-  // Re-load when exam selection changes
-  useEffect(() => {
-    loadStudentsForExam(selectedExamId);
-  }, [selectedExamId, loadStudentsForExam]);
-
-  // ── Flash ───────────────────────────────────────────────────────────────────
-
-  const flash = (msg) => {
-    setSuccess(msg);
-    setTimeout(() => setSuccess(""), 4000);
-  };
-
-  // ── Update a row's marks field ───────────────────────────────────────────────
-
-  const updateMarks = (studentId, value) => {
-    setRows((prev) =>
-      prev.map((r) =>
-        r.student_id === studentId
-          ? { ...r, marks_obtained: value, saved: false, saveError: "" }
-          : r,
-      ),
-    );
-  };
-
-  // ── Save single result ───────────────────────────────────────────────────────
-
-  const saveResult = async (studentId) => {
-    const row = rows.find((r) => r.student_id === studentId);
-    if (!row) return;
-
-    const marks = Number(row.marks_obtained);
-    if (row.marks_obtained === "" || isNaN(marks) || marks < 0) {
-      setRows((prev) =>
-        prev.map((r) =>
-          r.student_id === studentId
-            ? { ...r, saveError: "Enter valid marks (≥ 0)" }
-            : r,
-        ),
-      );
-      return;
-    }
-
-    if (selectedExam && marks > Number(selectedExam.total_marks)) {
-      setRows((prev) =>
-        prev.map((r) =>
-          r.student_id === studentId
-            ? {
-                ...r,
-                saveError: `Marks cannot exceed ${selectedExam.total_marks}`,
-              }
-            : r,
-        ),
-      );
-      return;
-    }
-
-    // Set saving state
-    setRows((prev) =>
-      prev.map((r) =>
-        r.student_id === studentId ? { ...r, saving: true, saveError: "" } : r,
-      ),
-    );
-
+  /* ── select exam → load students & existing results ─────── */
+  const selectExam = useCallback(async (exam) => {
+    setSelectedExam(exam);
+    setStudents([]);
+    setLoadingStudents(true);
     try {
-      await resultsAPI.store({
-        student_id: studentId,
-        exam_id: selectedExamId,
-        marks_obtained: marks,
+      const [studRes, resRes] = await Promise.all([
+        studentsAPI.getAll({ branch: exam.branch, semester: exam.semester }),
+        resultsAPI.getAll({ exam_id: exam.exam_id }),
+      ]);
+
+      const allStudents =
+        studRes.data?.status === "success" ? studRes.data.data || [] : [];
+      const existingResults =
+        resRes.data?.status === "success" ? resRes.data.data || [] : [];
+
+      // build result map keyed by student_id
+      const resultMap = {};
+      existingResults.forEach((r) => {
+        resultMap[r.student_id] = r;
       });
 
-      setRows((prev) =>
-        prev.map((r) =>
-          r.student_id === studentId
-            ? { ...r, saving: false, saved: true, saveError: "" }
-            : r,
-        ),
-      );
+      const built = allStudents.map((s) => {
+        const existing = resultMap[s.student_id] || resultMap[s.user_id];
+        return {
+          student_id: s.student_id || s.user_id,
+          full_name: s.full_name,
+          enrollment_no: s.enrollment_no,
+          marks_obtained: existing ? existing.marks_obtained : "",
+          result_id: existing ? existing.result_id : null,
+          saved: !!existing,
+          saving: false,
+          saveError: "",
+        };
+      });
+      setStudents(built);
     } catch (err) {
-      const msg = err.response?.data?.message || "Save failed. Try again.";
-      setRows((prev) =>
-        prev.map((r) =>
-          r.student_id === studentId
-            ? { ...r, saving: false, saveError: msg }
-            : r,
-        ),
-      );
+      console.error(err);
+      notify("Failed to load students / results", "error");
+    } finally {
+      setLoadingStudents(false);
     }
+  }, []);
+
+  /* ── update marks for a student row ─────────────────────── */
+  const updateMarks = (studentId, value) => {
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.student_id === studentId
+          ? { ...s, marks_obtained: value, saved: false, saveError: "" }
+          : s,
+      ),
+    );
   };
 
-  // ── Save all results (bulk) ──────────────────────────────────────────────────
-
-  const saveAllResults = async () => {
-    const unsaved = rows.filter(
-      (r) => r.marks_obtained !== "" && !r.saved && !r.saving,
-    );
-    if (unsaved.length === 0) {
-      flash("No unsaved changes to save.");
+  /* ── save single student result ─────────────────────────── */
+  const saveOne = async (studentId) => {
+    const row = students.find((s) => s.student_id === studentId);
+    if (!row || !selectedExam) return;
+    const marks = Number(row.marks_obtained);
+    if (row.marks_obtained === "" || isNaN(marks)) {
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.student_id === studentId
+            ? { ...s, saveError: "Enter valid marks" }
+            : s,
+        ),
+      );
       return;
     }
-    // Save sequentially to avoid rate-limit issues
-    for (const row of unsaved) {
-      await saveResult(row.student_id);
+    if (marks < 0 || marks > selectedExam.total_marks) {
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.student_id === studentId
+            ? { ...s, saveError: `Must be 0–${selectedExam.total_marks}` }
+            : s,
+        ),
+      );
+      return;
     }
-    flash(`Saved results for ${unsaved.length} student(s).`);
+
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.student_id === studentId ? { ...s, saving: true, saveError: "" } : s,
+      ),
+    );
+
+    try {
+      const payload = {
+        student_id: row.student_id,
+        exam_id: selectedExam.exam_id,
+        marks_obtained: marks,
+        total_marks: selectedExam.total_marks,
+        passing_marks: selectedExam.passing_marks || 40,
+      };
+      if (row.result_id) payload.result_id = row.result_id;
+
+      const res = await resultsAPI.store(payload);
+      const newId = res.data?.data?.result_id || row.result_id;
+      const msg =
+        res.data?.status === "success"
+          ? ""
+          : res.data?.message || "Save failed";
+
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.student_id === studentId
+            ? {
+                ...s,
+                saving: false,
+                saved: !msg,
+                saveError: msg,
+                result_id: newId || s.result_id,
+              }
+            : s,
+        ),
+      );
+      if (!msg) notify(`Saved marks for ${row.full_name}`);
+      else notify(msg, "error");
+    } catch (err) {
+      const errMsg = err.response?.data?.message || "Server error";
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.student_id === studentId
+            ? { ...s, saving: false, saveError: errMsg }
+            : s,
+        ),
+      );
+      notify(errMsg, "error");
+    }
   };
 
-  // ── Publish results ──────────────────────────────────────────────────────────
+  /* ── bulk save all ───────────────────────────────────────── */
+  const saveAll = async () => {
+    const unsaved = students.filter(
+      (s) => s.marks_obtained !== "" && s.marks_obtained !== null && !s.saved,
+    );
+    if (unsaved.length === 0) {
+      notify("Nothing new to save");
+      return;
+    }
+    for (const s of unsaved) {
+      await saveOne(s.student_id);
+    }
+    notify(`Saved ${unsaved.length} result(s)`);
+  };
 
-  const handlePublish = async () => {
+  /* ── publish results ─────────────────────────────────────── */
+  const publishResults = async () => {
+    if (!selectedExam) return;
     setPublishing(true);
-    setError("");
     try {
-      const res = await resultsAPI.publish(selectedExamId);
+      const res = await resultsAPI.publish(selectedExam.exam_id);
       if (res.data?.status === "success") {
-        flash(
-          "Results published successfully! Students can now view their results.",
-        );
+        notify("Results published successfully! Students can now view them.");
         setShowPublishConfirm(false);
-        // Reload to reflect any changes
-        await loadStudentsForExam(selectedExamId);
+        // refresh
+        selectExam(selectedExam);
       } else {
-        setError(res.data?.message || "Failed to publish results.");
-        setShowPublishConfirm(false);
+        notify(res.data?.message || "Publish failed", "error");
       }
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to publish results.");
-      setShowPublishConfirm(false);
+      notify(err.response?.data?.message || "Server error", "error");
     } finally {
       setPublishing(false);
     }
   };
 
-  // ── Derived stats ────────────────────────────────────────────────────────────
+  const notify = (message, type = "success") => {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 4500);
+  };
 
-  const totalMarks = selectedExam ? Number(selectedExam.total_marks) : 0;
-  const passMarks = selectedExam ? Number(selectedExam.pass_marks) : 0;
-  const savedCount = rows.filter((r) => r.saved).length;
-  const enteredCount = rows.filter((r) => r.marks_obtained !== "").length;
-  const passCount = rows.filter((r) => {
-    const pct =
-      totalMarks > 0 ? (Number(r.marks_obtained) / totalMarks) * 100 : 0;
-    return r.saved && pct >= (passMarks / totalMarks) * 100;
-  }).length;
+  /* ── computed stats ──────────────────────────────────────── */
+  const savedCount = students.filter((s) => s.saved).length;
+  const enteredCount = students.filter((s) => s.marks_obtained !== "").length;
+  const passCount = selectedExam
+    ? students.filter(
+        (s) => Number(s.marks_obtained) >= (selectedExam.passing_marks || 40),
+      ).length
+    : 0;
+  const failCount = enteredCount - passCount;
 
-  const canPublish =
-    savedCount > 0 && rows.every((r) => r.marks_obtained === "" || r.saved);
-
-  // ── Render ───────────────────────────────────────────────────────────────────
+  /* ── loading ─────────────────────────────────────────────── */
+  if (loadingExams) {
+    return (
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <div className="text-center">
+          <div className="inline-block w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-4" />
+          <p className="text-gray-500">Loading exams…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb */}
-      <nav className="text-sm text-gray-500 flex items-center gap-1">
-        <Link href="/faculty/dashboard" className="hover:text-green-600">
-          Dashboard
-        </Link>
-        <span>/</span>
-        <span className="text-gray-800 font-medium">Results</span>
-      </nav>
-
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">
-            Results Management
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Enter, save, and publish exam results for students
-          </p>
+      {notification && (
+        <div
+          className={`fixed top-4 right-4 z-50 px-5 py-3 rounded-lg shadow-lg text-white text-sm font-medium
+          ${notification.type === "error" ? "bg-red-500" : "bg-green-500"}`}
+        >
+          {notification.message}
         </div>
+      )}
+
+      {/* header */}
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Results Entry</h1>
+        <p className="text-gray-500 text-sm mt-0.5">
+          Enter and manage exam results for your students
+        </p>
       </div>
 
-      {/* Alerts */}
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-start gap-2">
-          <span className="mt-0.5 shrink-0 text-lg">&#9888;</span>
-          <span className="flex-1 text-sm">{error}</span>
-          <button
-            onClick={() => setError("")}
-            className="text-red-400 hover:text-red-600 ml-2"
+      {/* exam selector */}
+      <div className="bg-white rounded-xl shadow p-5">
+        <label className="block text-sm font-semibold text-gray-700 mb-2">
+          Select Exam
+        </label>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select
+            value={selectedExam?.exam_id || ""}
+            onChange={(e) => {
+              const exam = exams.find(
+                (ex) => String(ex.exam_id) === e.target.value,
+              );
+              if (exam) selectExam(exam);
+              else {
+                setSelectedExam(null);
+                setStudents([]);
+              }
+            }}
+            className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
-            &#10005;
-          </button>
-        </div>
-      )}
-      {success && (
-        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg flex items-center gap-2">
-          <span className="text-lg">&#10003;</span>
-          <span className="text-sm">{success}</span>
-        </div>
-      )}
-
-      {/* Exam Selector Card */}
-      <div className="bg-white rounded-xl shadow p-6">
-        <h2 className="text-base font-semibold text-gray-700 mb-3">
-          Step 1: Select Exam
-        </h2>
-        {loadingExams ? (
-          <div className="flex items-center gap-2 text-gray-400 text-sm">
-            <span className="w-4 h-4 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
-            Loading exams...
-          </div>
-        ) : (
-          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
-            <div className="flex-1 max-w-lg">
-              <label className="block text-xs font-medium text-gray-500 mb-1">
-                Choose an exam to manage results for
-              </label>
-              <select
-                value={selectedExamId}
-                onChange={(e) => setSelected(e.target.value)}
-                className={inputCls}
+            <option value="">-- Select an exam --</option>
+            {exams.map((ex) => (
+              <option key={ex.exam_id} value={ex.exam_id}>
+                {ex.exam_name} ({ex.exam_type || "Exam"}) – {ex.exam_date} –{" "}
+                {ex.branch} Sem{ex.semester}
+              </option>
+            ))}
+          </select>
+          {selectedExam && (
+            <div className="flex gap-2">
+              <button
+                onClick={saveAll}
+                className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm font-semibold hover:bg-blue-700"
               >
-                <option value="">-- Select Exam --</option>
-                {exams.map((exam) => (
-                  <option key={exam.exam_id} value={exam.exam_id}>
-                    {exam.exam_name}
-                    {exam.subject_name ? ` — ${exam.subject_name}` : ""}
-                    {exam.exam_date ? ` (${formatDate(exam.exam_date)})` : ""}
-                    {exam.status ? ` [${exam.status}]` : ""}
-                  </option>
-                ))}
-              </select>
+                💾 Save All
+              </button>
+              <button
+                onClick={() => setShowPublishConfirm(true)}
+                className="bg-green-600 text-white px-4 py-2.5 rounded-lg text-sm font-semibold hover:bg-green-700"
+              >
+                🚀 Publish
+              </button>
             </div>
-            {selectedExam && (
-              <div className="flex flex-wrap gap-3 text-xs">
-                <span className="bg-green-50 text-green-700 border border-green-200 px-3 py-1.5 rounded-lg font-medium">
-                  Total Marks: {selectedExam.total_marks}
-                </span>
-                <span className="bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg font-medium">
-                  Pass Marks: {selectedExam.pass_marks}
-                </span>
-                <span
-                  className={`px-3 py-1.5 rounded-lg font-medium border ${
-                    selectedExam.status === "COMPLETED"
-                      ? "bg-green-100 text-green-700 border-green-200"
-                      : selectedExam.status === "ONGOING"
-                        ? "bg-yellow-100 text-yellow-700 border-yellow-200"
-                        : "bg-blue-100 text-blue-700 border-blue-200"
-                  }`}
-                >
-                  {selectedExam.status}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Results Table */}
-      {selectedExamId && (
-        <div className="bg-white rounded-xl shadow overflow-hidden">
-          {/* Table header bar */}
-          <div className="px-6 py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-gray-800">
-                Step 2: Enter Marks
-              </h2>
-              {!loadingStudents && rows.length > 0 && (
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {enteredCount} / {rows.length} entered &nbsp;&bull;&nbsp;
-                  {savedCount} saved &nbsp;&bull;&nbsp;
-                  {passCount} passing
-                </p>
-              )}
+      {/* exam info & stats */}
+      {selectedExam && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+          {[
+            {
+              label: "Total Marks",
+              value: selectedExam.total_marks,
+              color: "text-blue-600",
+            },
+            {
+              label: "Passing Marks",
+              value: selectedExam.passing_marks,
+              color: "text-yellow-600",
+            },
+            {
+              label: "Students",
+              value: students.length,
+              color: "text-gray-700",
+            },
+            { label: "Pass", value: passCount, color: "text-green-600" },
+            { label: "Fail", value: failCount, color: "text-red-600" },
+          ].map((card) => (
+            <div
+              key={card.label}
+              className="bg-white rounded-xl shadow p-4 text-center"
+            >
+              <p className={`text-2xl font-bold ${card.color}`}>{card.value}</p>
+              <p className="text-xs text-gray-500 mt-1">{card.label}</p>
             </div>
+          ))}
+        </div>
+      )}
 
-            {/* Action buttons */}
-            {!loadingStudents && rows.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={saveAllResults}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold transition-colors flex items-center gap-1.5"
-                >
-                  <span>&#128190;</span> Save All
-                </button>
-                <button
-                  onClick={() => setShowPublishConfirm(true)}
-                  disabled={!canPublish}
-                  className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                  title={
-                    !canPublish
-                      ? "Save all results before publishing"
-                      : "Publish results to students"
-                  }
-                >
-                  <span>&#128228;</span> Publish All Results
-                </button>
-              </div>
-            )}
+      {/* student table */}
+      {selectedExam && (
+        <div className="bg-white rounded-xl shadow overflow-hidden">
+          <div className="px-5 py-4 border-b flex items-center justify-between">
+            <h2 className="font-semibold text-gray-800">
+              Students – {selectedExam.branch} Semester {selectedExam.semester}
+            </h2>
+            <span className="text-sm text-gray-500">
+              {savedCount} / {students.length} saved
+            </span>
           </div>
 
-          {/* Loading students */}
           {loadingStudents ? (
-            <div className="flex items-center justify-center py-20">
-              <div className="text-center">
-                <div className="w-10 h-10 border-4 border-green-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                <p className="text-gray-400 text-sm">Loading students...</p>
-              </div>
+            <div className="flex justify-center p-10">
+              <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
             </div>
-          ) : rows.length === 0 ? (
-            <div className="text-center py-16">
-              <span className="text-5xl">&#128101;</span>
-              <p className="text-gray-400 mt-4">
-                No students found for this exam.
+          ) : students.length === 0 ? (
+            <div className="text-center py-12 text-gray-400">
+              <span className="text-4xl">👥</span>
+              <p className="mt-2">
+                No students found for this branch/semester.
               </p>
             </div>
           ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                      {[
-                        "#",
-                        "Student Name",
-                        "Enrollment No.",
-                        `Marks Obtained (/ ${totalMarks || "—"})`,
-                        "Percentage",
-                        "Grade",
-                        "Pass / Fail",
-                        "Action",
-                      ].map((h) => (
-                        <th
-                          key={h}
-                          className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap"
-                        >
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {rows.map((row, idx) => {
-                      const marks = Number(row.marks_obtained);
-                      const hasMarks =
-                        row.marks_obtained !== "" && !isNaN(marks);
-                      const percentage =
-                        hasMarks && totalMarks > 0
-                          ? Math.min(
-                              100,
-                              Math.round((marks / totalMarks) * 100 * 10) / 10,
-                            )
-                          : null;
-                      const grade =
-                        percentage !== null ? calcGrade(percentage) : null;
-                      const passed =
-                        percentage !== null && totalMarks > 0
-                          ? marks >= passMarks
-                          : null;
-
-                      return (
-                        <tr
-                          key={row.student_id}
-                          className={`hover:bg-gray-50 transition-colors ${
-                            row.saved ? "bg-green-50/30" : ""
-                          }`}
-                        >
-                          {/* # */}
-                          <td className="px-4 py-3 text-gray-400 text-xs font-medium w-10">
-                            {idx + 1}
-                          </td>
-
-                          {/* Name */}
-                          <td className="px-4 py-3 font-semibold text-gray-800 whitespace-nowrap">
-                            <div className="flex items-center gap-2">
-                              <div className="w-7 h-7 rounded-full bg-green-100 text-green-700 text-xs font-bold flex items-center justify-center shrink-0">
-                                {row.full_name.charAt(0).toUpperCase()}
-                              </div>
-                              {row.full_name}
-                            </div>
-                          </td>
-
-                          {/* Enrollment */}
-                          <td className="px-4 py-3 text-gray-500 font-mono text-xs whitespace-nowrap">
-                            {row.enrollment_no}
-                          </td>
-
-                          {/* Marks Input */}
-                          <td className="px-4 py-3 w-36">
-                            <div>
-                              <input
-                                type="number"
-                                min="0"
-                                max={totalMarks || undefined}
-                                step="0.5"
-                                value={row.marks_obtained}
-                                onChange={(e) =>
-                                  updateMarks(row.student_id, e.target.value)
-                                }
-                                placeholder="Enter marks"
-                                className={`w-28 border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-shadow ${
-                                  row.saveError
-                                    ? "border-red-400 bg-red-50"
-                                    : row.saved
-                                      ? "border-green-300 bg-green-50"
-                                      : "border-gray-300"
-                                }`}
-                              />
-                              {row.saveError && (
-                                <p className="text-red-500 text-xs mt-0.5">
-                                  {row.saveError}
-                                </p>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Percentage */}
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            {percentage !== null ? (
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-gray-800">
-                                  {percentage}%
-                                </span>
-                                <div className="w-16 bg-gray-200 rounded-full h-1.5 hidden sm:block">
-                                  <div
-                                    className={`h-1.5 rounded-full ${
-                                      percentage >= 50
-                                        ? "bg-green-500"
-                                        : "bg-red-400"
-                                    }`}
-                                    style={{
-                                      width: `${Math.min(100, percentage)}%`,
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-gray-300 text-xs">—</span>
-                            )}
-                          </td>
-
-                          {/* Grade */}
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            {grade ? (
-                              <span
-                                className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${grade.color}`}
-                                title={grade.label}
-                              >
-                                {grade.letter}
-                              </span>
-                            ) : (
-                              <span className="text-gray-300 text-xs">—</span>
-                            )}
-                          </td>
-
-                          {/* Pass / Fail */}
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            {passed !== null ? (
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                                  passed
-                                    ? "bg-green-50 text-green-700 border-green-200"
-                                    : "bg-red-50 text-red-600 border-red-200"
-                                }`}
-                              >
-                                {passed ? "✓ PASS" : "✗ FAIL"}
-                              </span>
-                            ) : (
-                              <span className="text-gray-300 text-xs">—</span>
-                            )}
-                          </td>
-
-                          {/* Save button */}
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <button
-                              onClick={() => saveResult(row.student_id)}
-                              disabled={
-                                row.saving ||
-                                row.marks_obtained === "" ||
-                                row.saved
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-100">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      #
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      Student
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      Enrollment
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      Marks / {selectedExam.total_marks}
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      %
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      Grade
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      Result
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {students.map((s, idx) => {
+                    const grade = getGrade(
+                      s.marks_obtained,
+                      selectedExam.total_marks,
+                    );
+                    const pct =
+                      s.marks_obtained !== ""
+                        ? (
+                            (Number(s.marks_obtained) /
+                              selectedExam.total_marks) *
+                            100
+                          ).toFixed(1)
+                        : "";
+                    const passing =
+                      pct !== "" &&
+                      Number(pct) >=
+                        (selectedExam.passing_marks /
+                          selectedExam.total_marks) *
+                          100;
+                    return (
+                      <tr key={s.student_id} className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-sm text-gray-400">
+                          {idx + 1}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="text-sm font-medium text-gray-900">
+                            {s.full_name}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-gray-500">
+                          {s.enrollment_no}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              min="0"
+                              max={selectedExam.total_marks}
+                              value={s.marks_obtained}
+                              onChange={(e) =>
+                                updateMarks(s.student_id, e.target.value)
                               }
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
-                                row.saved
-                                  ? "bg-green-100 text-green-600 border border-green-200 cursor-default"
-                                  : row.saving
-                                    ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                                    : row.marks_obtained === ""
-                                      ? "bg-gray-50 text-gray-300 border border-gray-200 cursor-not-allowed"
-                                      : "bg-green-600 text-white hover:bg-green-700"
-                              }`}
-                              title={
-                                row.saved ? "Result saved" : "Save this result"
-                              }
+                              placeholder="—"
+                              className={`w-24 px-3 py-1.5 border rounded-lg text-sm text-center focus:outline-none focus:ring-2 focus:ring-blue-500
+                                ${s.saveError ? "border-red-400" : s.saved ? "border-green-400 bg-green-50" : "border-gray-300"}`}
+                            />
+                            {s.saved && (
+                              <span className="text-green-500 text-xs">✓</span>
+                            )}
+                            {s.saveError && (
+                              <span className="text-red-500 text-xs">
+                                {s.saveError}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-gray-600">
+                          {pct ? `${pct}%` : "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          {grade ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs font-bold ${grade.color}`}
                             >
-                              {row.saving ? (
-                                <>
-                                  <span className="w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
-                                  Saving
-                                </>
-                              ) : row.saved ? (
-                                <>&#10003; Saved</>
-                              ) : (
-                                <>&#128190; Save</>
-                              )}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                              {grade.letter}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {pct !== "" ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs font-semibold
+                              ${passing ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}
+                            >
+                              {passing ? "PASS" : "FAIL"}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <button
+                            onClick={() => saveOne(s.student_id)}
+                            disabled={s.saving || s.marks_obtained === ""}
+                            className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 disabled:opacity-40"
+                          >
+                            {s.saving ? "…" : "Save"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-              {/* Summary footer */}
-              <div className="px-6 py-4 bg-gray-50 border-t border-gray-100">
-                <div className="flex flex-wrap gap-6 text-sm">
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-medium">
-                      Total Students
-                    </p>
-                    <p className="text-xl font-bold text-gray-800">
-                      {rows.length}
-                    </p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-medium">
-                      Marks Entered
-                    </p>
-                    <p className="text-xl font-bold text-blue-600">
-                      {enteredCount}
-                    </p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-medium">Saved</p>
-                    <p className="text-xl font-bold text-green-600">
-                      {savedCount}
-                    </p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-medium">Passing</p>
-                    <p className="text-xl font-bold text-teal-600">
-                      {passCount}
-                    </p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-medium">Failing</p>
-                    <p className="text-xl font-bold text-red-500">
-                      {savedCount - passCount < 0 ? 0 : savedCount - passCount}
-                    </p>
-                  </div>
-                  {savedCount > 0 && (
-                    <div className="text-center">
-                      <p className="text-xs text-gray-500 font-medium">
-                        Pass Rate
-                      </p>
-                      <p className="text-xl font-bold text-purple-600">
-                        {savedCount > 0
-                          ? `${Math.round((passCount / savedCount) * 100)}%`
-                          : "—"}
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Publish hint */}
-                {!canPublish && savedCount === 0 && enteredCount > 0 && (
-                  <p className="mt-3 text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    &#8505; Save results before publishing. Click{" "}
-                    <strong>Save All</strong> to save all entered marks at once.
-                  </p>
-                )}
-                {canPublish && (
-                  <p className="mt-3 text-xs text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-                    &#10003; All entered results are saved. You can now{" "}
-                    <strong>Publish All Results</strong> to make them visible to
-                    students.
-                  </p>
-                )}
+          {/* footer action bar */}
+          {students.length > 0 && (
+            <div className="px-5 py-4 border-t bg-gray-50 flex flex-wrap gap-3 items-center justify-between">
+              <p className="text-sm text-gray-500">
+                {enteredCount} of {students.length} marks entered · {savedCount}{" "}
+                saved
+              </p>
+              <div className="flex gap-3">
+                <button
+                  onClick={saveAll}
+                  className="bg-blue-600 text-white px-5 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700"
+                >
+                  💾 Bulk Save All
+                </button>
+                <button
+                  onClick={() => setShowPublishConfirm(true)}
+                  className="bg-green-600 text-white px-5 py-2 rounded-lg text-sm font-semibold hover:bg-green-700"
+                >
+                  🚀 Publish Results
+                </button>
               </div>
-            </>
+            </div>
           )}
         </div>
       )}
 
-      {/* Grade Legend */}
-      {selectedExamId && rows.length > 0 && (
+      {!selectedExam && !loadingExams && (
+        <div className="bg-white rounded-xl shadow p-12 text-center text-gray-400">
+          <span className="text-5xl">📊</span>
+          <p className="mt-3 text-sm">
+            Select an exam above to start entering results.
+          </p>
+        </div>
+      )}
+
+      {/* ── Grade Legend ──────────────────────────────────────── */}
+      {selectedExam && (
         <div className="bg-white rounded-xl shadow p-5">
           <h3 className="text-sm font-semibold text-gray-700 mb-3">
-            Grade Scale
+            Grade Legend
           </h3>
           <div className="flex flex-wrap gap-2">
-            {[
-              {
-                range: "≥ 90%",
-                letter: "O",
-                label: "Outstanding",
-                color: "bg-purple-50 text-purple-700 border-purple-200",
-              },
-              {
-                range: "≥ 80%",
-                letter: "A+",
-                label: "Excellent",
-                color: "bg-blue-50 text-blue-700 border-blue-200",
-              },
-              {
-                range: "≥ 70%",
-                letter: "A",
-                label: "Very Good",
-                color: "bg-green-50 text-green-700 border-green-200",
-              },
-              {
-                range: "≥ 60%",
-                letter: "B+",
-                label: "Good",
-                color: "bg-teal-50 text-teal-700 border-teal-200",
-              },
-              {
-                range: "≥ 50%",
-                letter: "B",
-                label: "Average",
-                color: "bg-yellow-50 text-yellow-700 border-yellow-200",
-              },
-              {
-                range: "≥ 40%",
-                letter: "C",
-                label: "Satisfactory",
-                color: "bg-orange-50 text-orange-700 border-orange-200",
-              },
-              {
-                range: "< 40%",
-                letter: "F",
-                label: "Fail",
-                color: "bg-red-50 text-red-700 border-red-200",
-              },
-            ].map((g) => (
-              <div
+            {GRADE_SCALE.map((g) => (
+              <span
                 key={g.letter}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium ${g.color}`}
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${g.color}`}
               >
-                <span className="font-bold text-sm">{g.letter}</span>
-                <span className="text-gray-500">|</span>
-                <span>{g.label}</span>
-                <span className="text-gray-400 ml-1">({g.range})</span>
-              </div>
+                {g.letter} – {g.label} (≥{g.min}%)
+              </span>
             ))}
           </div>
         </div>
       )}
 
-      {/* Publish Confirm Modal */}
-      {showPublishConfirm && (
-        <ConfirmModal
-          message={`Are you sure you want to publish results for "${selectedExam?.exam_name}"? Once published, students will be able to view their results immediately. This action cannot be reversed.`}
-          onConfirm={handlePublish}
-          onCancel={() => setShowPublishConfirm(false)}
-          loading={publishing}
-        />
+      {/* ── Publish Confirm Modal ─────────────────────────────── */}
+      {showPublishConfirm && selectedExam && (
+        <Modal
+          title="Publish Results"
+          onClose={() => setShowPublishConfirm(false)}
+        >
+          <div className="space-y-4">
+            <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+              <p className="font-semibold text-green-800">Ready to publish?</p>
+              <p className="text-sm text-green-700 mt-1">
+                You are about to publish results for{" "}
+                <strong>{selectedExam.exam_name}</strong>. Once published,
+                students will be able to view their marks and grades.
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="bg-gray-50 rounded-lg p-3">
+                <p className="text-xl font-bold text-gray-800">
+                  {students.length}
+                </p>
+                <p className="text-xs text-gray-500">Total</p>
+              </div>
+              <div className="bg-green-50 rounded-lg p-3">
+                <p className="text-xl font-bold text-green-700">{passCount}</p>
+                <p className="text-xs text-gray-500">Pass</p>
+              </div>
+              <div className="bg-red-50 rounded-lg p-3">
+                <p className="text-xl font-bold text-red-700">{failCount}</p>
+                <p className="text-xs text-gray-500">Fail</p>
+              </div>
+            </div>
+            {enteredCount < students.length && (
+              <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-sm text-yellow-800">
+                ⚠️ {students.length - enteredCount} student(s) have no marks
+                entered.
+              </div>
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setShowPublishConfirm(false)}
+                className="px-5 py-2 rounded-lg border border-gray-300 text-sm hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={publishResults}
+                disabled={publishing}
+                className="px-5 py-2 rounded-lg bg-green-600 text-white text-sm font-semibold hover:bg-green-700 disabled:opacity-60"
+              >
+                {publishing ? "Publishing…" : "Yes, Publish Now"}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
