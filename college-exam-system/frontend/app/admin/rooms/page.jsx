@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { adminAPI } from "../../../utils/api";
 import { requireRole, ROLES } from "../../../utils/auth";
@@ -289,7 +289,7 @@ export default function RoomsPage() {
     setErrors((p) => ({ ...p, [k]: "" }));
   };
 
-  const RoomForm = ({ isEdit, onSubmit }) => (
+  const RoomForm = useMemo(() => ({ isEdit, onSubmit }) => (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Room Number *" error={errors.room_number}>
@@ -298,6 +298,7 @@ export default function RoomsPage() {
             value={form.room_number}
             onChange={(e) => setField("room_number", e.target.value)}
             placeholder="e.g. 101, A-201, LAB-3"
+            autoFocus
           />
         </Field>
         <Field label="Block *" error={errors.block}>
@@ -401,7 +402,7 @@ export default function RoomsPage() {
         </button>
       </div>
     </form>
-  );
+  ), [form, errors, saving]);
 
   return (
     <div className="min-h-screen bg-gray-50">

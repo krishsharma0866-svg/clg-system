@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { examsAPI, subjectsAPI, adminAPI } from "../../../utils/api";
 import { requireRole, ROLES } from "../../../utils/auth";
@@ -376,7 +376,7 @@ export default function ExamsPage() {
   };
 
   // ─── Exam form ────────────────────────────────────────────────────────────
-  const ExamForm = ({ isEdit, onSubmit }) => (
+  const ExamForm = useMemo(() => ({ isEdit, onSubmit }) => (
     <form onSubmit={onSubmit} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Exam Name *" error={errors.exam_name} span>
@@ -385,6 +385,7 @@ export default function ExamsPage() {
             value={form.exam_name}
             onChange={(e) => setField("exam_name", e.target.value)}
             placeholder="e.g. Mid Semester 1 – Data Structures"
+            autoFocus
           />
         </Field>
         <Field label="Subject *" error={errors.subject_id}>
@@ -556,7 +557,7 @@ export default function ExamsPage() {
         </button>
       </div>
     </form>
-  );
+  ), [form, errors, saving, subjects, rooms]);
 
   return (
     <div className="min-h-screen bg-gray-50">
